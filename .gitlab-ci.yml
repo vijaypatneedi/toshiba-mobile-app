@@ -1,0 +1,39 @@
+variables:
+  PROJECT_KEY: 'carrier-app-toshiba'
+  SONAR_HOST: 'http://69.235.152.175:9000'
+  SONAR_AUTH_TOKEN: 'sqa_e1791787ecfdf7a3b54cb9c762ebdec81f44db13'
+# sqa_ba829d295b412d9c4e923b2275a77e04a29aee95
+stages:
+  - code_scan
+  - blackduck_scan
+
+code_scan:
+  image: 'e60dc38b3b6e'
+  stage: code_scan
+  only:
+    - master
+    - dev
+  script:
+    - echo $CI_COMMIT_SHA
+    - echo $CI_COMMIT_REF_NAME
+    - echo $CI_PROJECT_PATH
+    - sonar-scanner
+      -Dsonar.sources=.
+      -Dsonar.gitlab.commit_sha=$CI_COMMIT_SHA
+      -Dsonar.gitlab.ref_name=$CI_COMMIT_REF_NAME
+      -Dsonar.gitlab.project_id=$CI_PROJECT_PATH
+      -Dsonar.host.url=$SONAR_HOST
+      -Dsonar.login=$SONAR_AUTH_TOKEN
+      -Dsonar.projectKey=$PROJECT_KEY
+      -Dsonar.qualitygate.wait=true
+      -Dsonar.issuesReport.html.enable=true
+      -Dsonar.exclusions=**/android/**,**/ios/**,**/node_modules/**
+
+blackduck_scan_job:
+  stage: blackduck_scan
+  image: 'blackduck:latest'
+  only:
+    - master
+  script:
+    - detect9.sh --blackduck.url="$BLACKDUCK_URL" --blackduck.api.token="$BLACKDUCK_TOKEN" --blackduck.trust.cert=true --detect.project.name="GCS_Carrier_RLC_China_IOT_Platform" --logging.level.detect=DEBUG --blackduck.offline.mode=false --individualFileMatching=all --detect.source.path=`pwd` --detect.cleanup=true --detect.project.version.phase="DEVELOPMENT"  --detect.accuracy.required=NONE
+  allow_failure: true

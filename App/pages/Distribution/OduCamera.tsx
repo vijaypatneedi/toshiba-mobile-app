@@ -1,0 +1,452 @@
+import React, {useEffect, useState, useCallback} from 'react';
+import {
+  SafeAreaView,
+  StyleSheet,
+  
+  View,
+  Platform,
+  PermissionsAndroid,
+  TouchableOpacity,
+  Alert,
+  Animated,
+  Easing
+} from 'react-native';
+import Text from '../../utils/Text';
+import {
+  useCameraPermission,
+  useCameraDevice,
+  Camera,
+  useCodeScanner,
+} from 'react-native-vision-camera';
+import Reactangle from '../../static/svg/Rectangle40163.svg';
+import {useNavigation} from '@react-navigation/native';
+import MaterialCommunityIcons from 'react-native-vector-icons/MaterialCommunityIcons';
+import {useDispatch, useSelector} from 'react-redux';
+import ErrorModal from '../Login/ErrorModal';
+import ImagePicker from 'react-native-image-crop-picker';
+import * as _ from 'lodash';
+import RNQRGenerator from 'rn-qr-generator';
+import {Center} from 'native-base';
+import Torch from 'react-native-torch';
+
+const OduCameraScreen: React.FC = ()=>{
+  const {hasPermission, requestPermission} = useCameraPermission();
+  const [isActive, setIsActive] = useState(false); // 初始状态设置为不激活
+  const [errorVisible, setErrorVisible] = useState(false);
+  const [errorMessage, setErrorMessage] = useState('');
+  const device = useCameraDevice('back');
+  const navigation = useNavigation();
+  const dispatch = useDispatch();
+
+  const {cameraType} = useSelector(state => state.Distribution);
+  const [flashState,setFlashState] = useState('off');
+  // 请求相机权限并在权限获取后激活相机
+  useEffect(() => {
+    const requestCameraPermission = async () => {
+      
+      if (Platform.OS === 'android') {
+       
+        const hasPermission = await PermissionsAndroid.check(PermissionsAndroid.PERMISSIONS.CAMERA);
+        if(!hasPermission){
+          Alert.alert('相机权限申请使用说明','为了提供更方便的扫描网关二维码和住宅分享码的服务。我们需要获取您的手机相机权限，授权后您可以通过手机系统设置对授权进行管理。不授权不影响使用App。',  [
+            { text: '拒绝', style: 'cancel' },
+            { text: '请求权限', onPress: async()=>{
+                // 请求相机权限
+                const cameraPermission = await PermissionsAndroid.request(
+                  PermissionsAndroid.PERMISSIONS.CAMERA,
+                  {
+                    title: '相机权限申请',
+                    message: '需要相机权限来扫码和拍照',
+                    buttonNeutral: '以后',
+                    buttonNegative: '不同意',
+                    buttonPositive: '同意',
+                  },
+                );
+
+                // 检查权限是否被授予
+                const allPermissionsGranted =
+                  cameraPermission === PermissionsAndroid.RESULTS.GRANTED
+
+                if (!allPermissionsGranted) {
+                  // 处理权限被拒绝的情况
+                  console.log('某些权限被拒绝了');
+                }
+            } }
+          ])
+         
+        }
+       
+      } else if (Platform.OS === 'ios') {
+        const permission = await requestPermission();
+
+        if (permission) {
+          setIsActive(true); // 获取权限后激活相机
+        } else {
+          setErrorVisible(true);
+          setErrorMessage('没有相机权限,请前往设置添加');
+        }
+      }
+    };
+
+    requestCameraPermission();
+    return ()=>{
+      console.log('Component will unmount');
+      setIsActive(false);
+    };
+  }, []);
+
+  useEffect(()=>{
+    setIsActive(true);
+  },[cameraType])
+
+  const changeTemp = useCallback(
+    _.debounce((value, mode) => {
+      scanValue(value);
+    }, 1000),
+    [],
+  );
+
+ 
+
+
+  const navigateToOdu = async(codeValue) => {
+    await dispatch({
+      type: 'Distribution/updateState',
+      payload: {oduCode:codeValue},
+    });
+    await navigation.navigate('Odu', {value: codeValue});
+   
+  };
+
+ 
+
+
+
+
+  const handleScanBasedOnPropsValue = codeValue => {
+    console.log(cameraType);
+    
+    navigateToOdu(codeValue);
+      
+    
+  };
+
+
+
+ 
+
+
+
+  const scanValue = codes => {
+    const codeValue = codes[0]?.value;
+
+   
+    handleScanBasedOnPropsValue(codeValue);
+    
+  };
+
+  const codeScanner = useCodeScanner({
+    codeTypes: [
+      'qr',
+      'ean-13',
+      'itf',
+      'code-128',
+      'code-39',
+      'code-93',
+      'ean-8',
+      'aztec',
+      'data-matrix',
+      'upc-a',
+      'codabar',
+    ],
+    onCodeScanned: codes => {
+      setIsActive(false);
+      changeTemp(codes);
+    },
+  });
+
+  /**
+   * 打开相册选择照片
+   */
+  const pickImage = async () => {
+    try {
+      const result = await ImagePicker.openPicker({
+        width: 300,
+        height: 400,
+        includeBase64: true,
+      });
+
+      RNQRGenerator.detect({
+        base64: result.data,
+      })
+        .then(response => {
+          const {values} = response; // Array of detected QR code values. Empty if nothing found.
+          console.log(values);
+          const temp = [{value: values[0]}];
+          scanValue(temp);
+        })
+        .catch(error => console.log('Cannot detect QR code in image', error));
+    } catch (error) {
+      console.error(error);
+    }
+  };
+  const [position] = useState(new Animated.Value(-150)); // 初始位置为顶部
+
+  useEffect(() => {
+    // 让图片在顶部和底部之间来回移动
+    const moveAnimation = () => {
+      Animated.sequence([
+        // 向下移动到屏幕底部
+        Animated.timing(position, {
+          toValue: 300, // 这里的500是屏幕的高度，视具体需求调整
+          duration: 2000, // 动画持续2秒
+          easing: Easing.linear,
+          useNativeDriver: true,
+        }),
+        // 向上移动到顶部
+        Animated.timing(position, {
+          toValue: -150, // 移动回顶部
+          duration: 2000,
+          easing: Easing.linear,
+          useNativeDriver: true,
+        }),
+      ]).start(() => moveAnimation()); // 动画完成后重新开始
+    };
+
+    moveAnimation(); // 开始动画
+  }, [position]);
+  return (
+    <SafeAreaView style={styles.container}>
+      {device && hasPermission && (
+        <Camera
+        style={[StyleSheet.absoluteFill,{flex:1}]} // 相机视图填充整个屏幕
+          device={device}
+          isActive={isActive}
+          codeScanner={codeScanner}
+          enableZoomGesture={true}
+          torch={flashState}
+        />
+      )}
+      <View style={[styles.overlay, { pointerEvents: 'box-none' }]}>
+        <TouchableOpacity
+          style={[styles.closeButton, { pointerEvents: 'auto' }]}
+          onPress={() => {
+            navigation.navigate('Odu');
+            setErrorVisible(false);
+          }}>
+          <View style={styles.view}>
+            <MaterialCommunityIcons name="close" color="white" size={20} />
+          </View>
+        </TouchableOpacity>
+      
+        <View style={[styles.scannerOneContainer,{ pointerEvents: 'none' }]}>
+          <Animated.View
+              style={[ { transform: [{ translateY: position }] }]}>
+              <Reactangle /> 
+            </Animated.View>
+            <View style={styles.scannerOneFrame}>
+              <View style={[styles.corner, styles.topLeft]} />
+              <View style={[styles.corner, styles.topRight]} />
+              <View style={[styles.corner, styles.bottomLeft]} />
+              <View style={[styles.corner, styles.bottomRight]} />
+            </View>
+            <Center style={styles.colorStyle}>
+              <Text style={styles.overlayOneText}>请扫描室外机条形码</Text>
+            </Center>
+            <Center style={styles.colorStyleToast}>
+              <Text style={styles.overlayTextToast}>
+                { `温馨提示：可手动放大扫描框或打开手电筒，提高扫描效率`}
+              </Text>
+            </Center>
+          </View>
+        
+
+        <TouchableOpacity onPress={pickImage} style={[styles.imagePickerButton, { pointerEvents: 'auto' }]}>
+          <MaterialCommunityIcons name="image-plus" size={30} color="white" />
+        </TouchableOpacity>
+        <TouchableOpacity onPress={()=>{
+          if(Platform.OS === 'ios'){
+            setFlashState(flashState === 'on'?'off':'on')
+          }else{
+            Torch.switchState(flashState === 'off')
+            setFlashState(flashState === 'on'?'off':'on')
+          }
+        }} style={[styles.openButton, { pointerEvents: 'auto' }]}>
+          <MaterialCommunityIcons name="flashlight" size={30} color="white" />
+        </TouchableOpacity>
+      </View>
+      <ErrorModal
+        isOpen={errorVisible}
+        onCancel={() => {
+         
+            setErrorVisible(false);
+
+         
+        }}
+        errorMessage={errorMessage}
+      />
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  textFoot: {
+    fontSize: 12,
+    padding: 0,
+    margin: 0,
+    color: '#6C6C6C',
+  },
+  colorStyle: {
+    backgroundColor: 'gray', // 设置灰色背景
+    justifyContent: 'center', // 垂直居中
+    alignItems: 'center', // 水平居中
+    borderRadius: 20,
+    padding: 10, // 在正方形上方留出一些空间
+    marginTop: 10,
+  },
+  colorStyleToast:{
+    backgroundColor: 'gray', // 设置灰色背景
+    justifyContent: 'center', // 垂直居中
+    alignItems: 'center', // 水平居中
+    borderRadius: 20,
+    padding: 10, // 在正方形上方留出一些空间
+    marginLeft:40,
+    marginRight:40,
+    marginBottom:40,
+    marginTop:10
+  },
+  imagePickerButton: {
+    position: 'absolute',
+    bottom: 40,
+    left: 40,
+    backgroundColor: 'rgba(0, 0, 0, 0.6)',
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  openButton: {
+    position: 'absolute',
+    bottom: 40,
+    right: 40,
+    backgroundColor: 'rgba(0, 0, 0, 0.6)',
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  container: {
+    flex: 1,
+  },
+  overlay: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: 'rgba(0, 0, 0, 0.2)',
+    justifyContent: 'flex-start',
+    zIndex:1,
+  },
+  scannerContainer: {
+    marginTop: '30%', // 距离顶部30%
+    width: '100%',
+    alignItems: 'center',
+  },
+  scannerOneContainer: {
+    marginTop: '50%', // 距离顶部30%
+    width: '100%',
+    alignItems: 'center',
+  },
+  overlayText: {
+    color: 'white',
+    fontSize: 18,
+    marginBottom: 100, // 在正方形上方留出一些空间
+    textAlign: 'center',
+  },
+  overlayOneText: {
+    color: 'white',
+    fontSize: 16,
+    justifyContent: 'center', // 垂直居中
+    alignItems: 'center', // 水平居中
+    textAlign: 'center',
+  },
+  overlayTextToast:{
+    color: 'white',
+    fontSize: 16,
+    lineHeight:20,
+    
+    textAlign: 'center',
+  },
+  scannerFrame: {
+    width: 200,
+    height: 200,
+    backgroundColor: 'transparent',
+    borderColor: 'rgba(255, 255, 255, 0.1)', // 灰色透明边框
+    borderWidth: 1,
+    position: 'relative',
+  },
+  scannerOneFrame: {
+    width: 200,
+    height: 100,
+    backgroundColor: 'transparent',
+    borderColor: 'rgba(255, 255, 255, 0.1)', // 灰色透明边框
+    borderWidth: 1,
+    position: 'relative',
+  },
+  corner: {
+    width: 20,
+    height: 20,
+    position: 'absolute',
+    borderColor: 'white',
+  },
+  topLeft: {
+    top: -1,
+    left: -1,
+    borderTopWidth: 2,
+    borderLeftWidth: 2,
+  },
+  topRight: {
+    top: -1,
+    right: -1,
+    borderTopWidth: 2,
+    borderRightWidth: 2,
+  },
+  bottomLeft: {
+    bottom: -1,
+    left: -1,
+    borderBottomWidth: 2,
+    borderLeftWidth: 2,
+  },
+  bottomRight: {
+    bottom: -1,
+    right: -1,
+    borderBottomWidth: 2,
+    borderRightWidth: 2,
+  },
+  closeButton: {
+    position: 'absolute',
+    top: 60,
+    left: 30,
+    zIndex: 1,
+  },
+  closeButtonText: {
+    color: 'white',
+    fontSize: 24,
+  },
+  iconLeading: {
+    width: 24,
+    height: 24,
+    overflow: 'hidden',
+  },
+  view: {
+    borderRadius: 360,
+    flex: 1,
+    width: '100%',
+    height: 40,
+    flexDirection: 'row',
+
+    padding: 8,
+    overflow: 'hidden',
+  },
+});
+
+export default OduCameraScreen;
